@@ -88,6 +88,11 @@ test('the MCP server serves the published posts and pages only', async () => {
   const post = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: found[0].id } })));
   expect(post.content).toBe('Feed the starter twice a day with equal weights of flour and water.');
 
+  // Each block's words stay apart, a quoted `>` in a tag's attribute leaves no markup, and `&apos;` is decoded.
+  const [shaping] = JSON.parse(toolText(await client.callTool({ name: 'search_posts', arguments: { query: 'loaf' } })));
+  const shaped = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: shaping.id } })));
+  expect(shaped.content).toBe('Shaping Fold the dough\'s edges in. Fold Roll');
+
   const draft = await client.callTool({ name: 'search_posts', arguments: { query: 'rye' } });
   expect(toolText(draft)).toContain('No post or page matches');
   const missing = await client.callTool({ name: 'get_post', arguments: { id: 999999 } });

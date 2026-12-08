@@ -25,6 +25,8 @@ wp rewrite structure '/%postname%/'
 wp plugin activate aiconnect
 wp post create --post_type=post --post_status=publish --post_title='Feeding a sourdough starter' \
   --post_content='<!-- wp:paragraph --><p>Feed the starter twice a day with equal weights of flour and water.</p><!-- /wp:paragraph -->'
+wp post create --post_type=post --post_status=publish --post_title='Shaping a loaf' \
+  --post_content='<!-- wp:heading --><h2>Shaping</h2><!-- /wp:heading --><!-- wp:paragraph --><p title="tension > speed">Fold the dough&apos;s edges in.</p><!-- /wp:paragraph --><!-- wp:list --><ul><li>Fold</li><li>Roll</li></ul><!-- /wp:list -->'
 wp post create --post_type=post --post_status=draft --post_title='Draft about rye bread' \
   --post_content='This draft stays out of the tools.'
 wp post create --post_type=page --post_status=publish --post_name=ask --post_title='Ask the club' \

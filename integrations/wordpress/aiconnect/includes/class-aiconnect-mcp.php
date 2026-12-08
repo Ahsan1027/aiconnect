@@ -21,6 +21,9 @@ final class AIConnect_Mcp {
 	// The longest text a post gives the model, in characters.
 	const MAX_CONTENT   = 8000;
 	const EXCERPT_WORDS = 40;
+	// The start of a block element's tag or of a line break, which separates words once markup is stripped. A
+	// space goes before it and wp_strip_all_tags() removes the tag whole, a quoted `>` in its attributes included.
+	const BLOCK_TAGS = '/<(?=\/?(?:address|article|aside|blockquote|br|caption|dd|details|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)\b)/i';
 
 	public static function register_routes(): void {
 		register_rest_route(
@@ -205,8 +208,10 @@ final class AIConnect_Mcp {
 	 * @param string $html The post's content or excerpt.
 	 */
 	private static function plain_text( string $html ): string {
-		$text = wp_strip_all_tags( strip_shortcodes( $html ) );
-		return trim( preg_replace( '/\s+/u', ' ', html_entity_decode( $text, ENT_QUOTES, 'UTF-8' ) ) );
+		$clean   = strip_shortcodes( $html );
+		$spaced  = preg_replace( self::BLOCK_TAGS, ' <', $clean ) ?? $clean;
+		$decoded = html_entity_decode( wp_strip_all_tags( $spaced ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		return trim( preg_replace( '/\s+/u', ' ', $decoded ) ?? $decoded );
 	}
 
 	private static function json( array $value ): string {

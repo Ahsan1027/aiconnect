@@ -6,18 +6,24 @@
 // envelopes, and checks the answer at each piece it streams: from the first piece that trips a guard,
 // the text stops reaching the page, the model's answer is cut, and the loop throws a `GuardStop`. The
 // pieces before that one already reached the page, and the visitor's browser holds the whole answer:
-// what must stay out of a visitor's reach is held back on the site's server (see `checkToolResult`).
+// what must stay out of a visitor's reach is held back on the site's server (see `checkToolResult`). An answer
+// that reached its token limit while it wrote tool calls runs none of them and ends with `answer_interrupted`.
 
 import { GuardStop } from './guards/chatGuard.ts';
 import type { ChatGuard } from './guards/chatGuard.ts';
 import type { AnswerStop } from './guards/policy.ts';
-import type { AssistantMessage, ChatMessage, ProviderSession, ToolCall, ToolDefinition, ToolSource } from './types.ts';
+import type {
+  AssistantMessage, ChatMessage, ChatResponse, ProviderSession, ToolCall, ToolDefinition, ToolSource,
+} from './types.ts';
+import { WalletRequestError } from './walletProvider.ts';
 
 const DEFAULT_MAX_STEPS = 6;
 // The tool calls run for one answer of the model. The calls past it get a tool error.
 const DEFAULT_MAX_TOOL_CALLS = 8;
 const NOT_OFFERED = 'Tool error: this tool is not available';
 const TOO_MANY_CALLS = 'Tool error: too many tool calls in one answer';
+// The status of an answer that stopped in its middle, as a web account gives it (openAiCompatibleSession.ts).
+const INTERRUPTED_STATUS = 502;
 
 export interface ConversationHooks {
   onText?: (delta: string) => void;
@@ -89,17 +95,17 @@ function startRun(options: ConversationOptions): ConversationRun {
   return { options, added: [], signal, watch: watchStream(guard, options.onText, () => cut.abort()) };
 }
 
-async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise<AssistantMessage> {
+async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise<ChatResponse> {
   const { options, signal, watch } = run;
   const messages = [...options.messages, ...run.added];
-  let message: AssistantMessage;
+  let response: ChatResponse;
   try {
-    ({ message } = await options.session.chat({
+    response = await options.session.chat({
       messages: options.guard ? options.guard.forModel(messages) : messages,
       tools,
       signal,
       onText: watch ? watch.onText : options.onText,
-    }));
+    });
   } catch (error) {
     const stop = watch?.stopped();
     throw stop ? new GuardStop('answer', stop) : error;
@@ -109,11 +115,23 @@ async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise
     throw new GuardStop('answer', stop);
   }
   // A provider that answers in one piece streams nothing, so the whole answer is checked as well.
-  const verdict = options.guard?.checkAnswer(message.content);
+  const verdict = options.guard?.checkAnswer(response.message.content);
   if (verdict && !verdict.ok) {
     throw new GuardStop('answer', verdict.reason);
   }
-  return message;
+  return response;
+}
+
+// An answer that reached its token limit with tool calls was cut while it wrote them, so the arguments of the
+// last one at least are unfinished. None of its calls runs, and the answer ends as one that stopped in its
+// middle, which the visitor can ask again.
+function refuseCutToolCalls({ message, finishReason }: ChatResponse): void {
+  if (finishReason === 'length' && message.toolCalls?.length) {
+    throw new WalletRequestError(
+      'The answer reached its token limit in the middle of a tool call', INTERRUPTED_STATUS, undefined,
+      'answer_interrupted',
+    );
+  }
 }
 
 async function runToolCall(tools: ToolSource, call: ToolCall, hooks: ConversationHooks): Promise<ChatMessage> {
@@ -184,7 +202,9 @@ export async function runConversation(options: ConversationOptions): Promise<Cha
   for (let step = 0; step < maxSteps; step += 1) {
     // The last step offers no tools, so the model has to conclude.
     const offered = step < maxSteps - 1 ? definitions : undefined;
-    const message = await askModel(run, offered);
+    const response = await askModel(run, offered);
+    refuseCutToolCalls(response);
+    const { message } = response;
     if (!tools || !offered || !message.toolCalls?.length) {
       run.added.push(concluding(message));
       return run.added;

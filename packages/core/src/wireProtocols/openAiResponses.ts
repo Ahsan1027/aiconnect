@@ -12,7 +12,7 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, errorType, filePart, parseToolArguments, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, errorType, filePart, requestToolArguments, toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -87,7 +87,7 @@ function partsOf(content: string | InputPart[] | undefined): ContentPart[] {
 // A function call joins the assistant turn just before it, as the provider produced them together.
 function readFunctionCall({ messages, names }: Reading, item: InputItem): void {
   const call: ToolCall = {
-    id: item.call_id ?? '', name: item.name ?? '', arguments: parseToolArguments(item.arguments),
+    id: item.call_id ?? '', name: item.name ?? '', arguments: requestToolArguments(item.arguments),
   };
   names.set(call.id, call.name);
   const last = messages.at(-1);

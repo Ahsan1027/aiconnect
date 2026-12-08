@@ -109,34 +109,52 @@ test('the conversation loop runs a tool the account asks for, then streams its f
   assert.equal((calls[0].body.tools as unknown[]).length, 1);
 });
 
-test('a tool call cut at the token limit is not run, and the answer says it stopped at the limit', async () => {
-  // The model is writing the arguments of a call when the provider stops at the token limit.
-  const unfinished = { index: 0, id: 'call_1', function: { name: 'search', arguments: '{"q":"ca' } };
-  const cut = [
-    { choices: [{ delta: { tool_calls: [unfinished] } }] },
-    { choices: [{ delta: {}, finish_reason: 'length' }] },
-  ];
-  const direct = await webSession(config(played([stream(cut)]).fetch)).chat({
-    messages: [{ role: 'user', content: 'A calm book' }],
-  });
-  assert.equal(direct.finishReason, 'length');
-  assert.equal(direct.message.toolCalls, undefined);
-
+// A tool source that keeps the calls it ran.
+function searchTools(): ToolSource & { ran: unknown[] } {
   const ran: unknown[] = [];
-  const tools: ToolSource = {
+  return {
+    ran,
     listTools: async () => [{ name: 'search', description: 'Search the books', inputSchema: { type: 'object' } }],
     callTool: async (name, args) => {
       ran.push({ name, args });
       return 'found';
     },
   };
+}
+
+const INTERRUPTED = { status: 502, code: 'answer_interrupted' };
+
+test('a tool call cut at the token limit is not run, and the answer stops as interrupted', async () => {
+  // The model is writing the arguments of a call when the provider stops at the token limit.
+  const unfinished = { index: 0, id: 'call_1', function: { name: 'search', arguments: '{"q":"ca' } };
+  const cut = [
+    { choices: [{ delta: { tool_calls: [unfinished] } }] },
+    { choices: [{ delta: {}, finish_reason: 'length' }] },
+  ];
+  await assert.rejects(webSession(config(played([stream(cut)]).fetch)).chat({
+    messages: [{ role: 'user', content: 'A calm book' }],
+  }), { ...INTERRUPTED, message: 'OpenRouter: the answer reached its token limit in the middle of a tool call' });
+
+  const tools = searchTools();
   const { fetch, calls } = played([stream(cut)]);
-  const added = await runConversation({
+  await assert.rejects(runConversation({
     session: webSession(config(fetch)), tools, messages: [{ role: 'user', content: 'A calm book' }],
-  });
-  assert.deepEqual(ran, []);
-  assert.deepEqual(added, [{ role: 'assistant', content: '' }]);
+  }), INTERRUPTED);
+  assert.deepEqual(tools.ran, []);
   assert.equal(calls.length, 1);
+});
+
+test('a tool call whose arguments are not a JSON object is not run, and the answer stops as interrupted', async () => {
+  for (const args of ['{"q":"ca', '["calm"]']) {
+    const written = { index: 0, id: 'call_1', function: { name: 'search', arguments: args } };
+    const answer = [{ choices: [{ delta: { tool_calls: [written] }, finish_reason: 'tool_calls' }] }];
+    const tools = searchTools();
+    await assert.rejects(runConversation({
+      session: webSession(config(played([stream(answer)]).fetch)), tools,
+      messages: [{ role: 'user', content: 'A calm book' }],
+    }), { ...INTERRUPTED, message: /^OpenRouter: Tool call arguments are not/ }, args);
+    assert.deepEqual(tools.ran, [], args);
+  }
 });
 
 test('a refused call carries the provider\'s status, its own message and the code the site words', async () => {

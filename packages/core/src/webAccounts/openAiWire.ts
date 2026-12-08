@@ -1,11 +1,13 @@
 // The OpenAI chat completions protocol as a web account speaks it: the chat format written as a request
-// body, and the streamed chunks gathered back into one answer, its tool calls rebuilt from their deltas.
+// body, and the streamed chunks gathered back into one answer, its tool calls rebuilt from their deltas and
+// their arguments read by the parser the wire protocols share.
 // OpenRouter and TensorPass's plan gateway both answer in it.
 
 import type {
   ChatMessage, ChatRequest, ChatResponse, ContentPart, FinishReason, ResponseFormat, ToolCall, ToolChoice,
   ToolDefinition, Usage,
 } from '../types.ts';
+import { parseToolArguments } from '../toolArguments.ts';
 
 // The name OpenAI requires on a JSON schema, for a site that gave its schema none.
 const SCHEMA_NAME = 'answer';
@@ -108,17 +110,6 @@ export function requestBody(model: string, request: ChatRequest): Record<string,
   };
 }
 
-function parseArguments(raw: string): Record<string, unknown> {
-  if (!raw.trim()) {
-    return {};
-  }
-  try {
-    return JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
 // The answer as its chunks arrive: the text, the tool calls, the finish reason, the model and the usage
 // the provider reports on its last chunk.
 export class AnswerAssembly {
@@ -149,12 +140,15 @@ export class AnswerAssembly {
     return text;
   }
 
+  // Throws for a tool call whose arguments cannot run a tool: one cut at the token limit, whose arguments are
+  // unfinished, or one whose arguments the shared parser refuses.
   response(): ChatResponse {
-    // An answer cut at the token limit cut the tool calls it was writing: the arguments of the last one at
-    // least are unfinished, and would be read as none. It runs no call, and says it stopped at the limit.
-    const cut = this.reason === 'length';
-    const toolCalls: ToolCall[] = cut ? [] : this.partials.filter(Boolean).map((partial, index) => ({
-      id: partial.id || `call_${index}`, name: partial.name, arguments: parseArguments(partial.arguments),
+    const partials = this.partials.filter(Boolean);
+    if (this.reason === 'length' && partials.length) {
+      throw new Error('the answer reached its token limit in the middle of a tool call');
+    }
+    const toolCalls: ToolCall[] = partials.map((partial, index) => ({
+      id: partial.id || `call_${index}`, name: partial.name, arguments: parseToolArguments(partial.arguments),
     }));
     const finishReason = toolCalls.length ? 'toolCalls' : FINISH_REASONS[this.reason ?? ''] ?? 'stop';
     return {

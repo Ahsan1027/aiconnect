@@ -11,7 +11,7 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, errorType, filePart, parseToolArguments, toolNameOf, unsupported, userContent,
+  EMPTY_PARAMETERS, errorType, filePart, requestToolArguments, toolNameOf, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -92,7 +92,7 @@ function partsOf(content: WireMessage['content']): ContentPart[] {
 
 function assistantMessage(message: WireMessage, names: Map<string, string>): ChatMessage {
   const toolCalls: ToolCall[] = (message.tool_calls ?? []).map((call) => ({
-    id: call.id, name: call.function.name, arguments: parseToolArguments(call.function.arguments),
+    id: call.id, name: call.function.name, arguments: requestToolArguments(call.function.arguments),
   }));
   toolCalls.forEach((call) => names.set(call.id, call.name));
   return { role: 'assistant', content: textOf(partsOf(message.content)), ...(toolCalls.length ? { toolCalls } : {}) };

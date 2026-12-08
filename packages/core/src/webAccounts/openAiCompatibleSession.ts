@@ -110,7 +110,8 @@ function throwStreamError(config: WebSessionConfig, event: Record<string, unknow
 }
 
 // A stream that breaks on its own, too long or cut by the network, stopped the answer: in its middle once
-// text arrived, before it otherwise.
+// text arrived, before it otherwise. An answer whose tool call cannot be read, cut at the token limit or with
+// arguments that are not a JSON object, ends after its start, so it stopped in its middle.
 function brokenStream(config: WebSessionConfig, failure: unknown, started: boolean): WalletRequestError {
   const message = failure instanceof Error ? failure.message : String(failure);
   const code = started ? 'answer_interrupted' : 'provider_unreachable';
@@ -136,12 +137,12 @@ async function chat(config: WebSessionConfig, request: ChatRequest): Promise<Cha
         request.onText?.(text);
       }
     }
+    start();
+    return answer.response();
   } catch (failure) {
     throw failure instanceof WalletRequestError || request.signal?.aborted
       ? failure : brokenStream(config, failure, started);
   }
-  start();
-  return answer.response();
 }
 
 export function webSession(config: WebSessionConfig): ProviderSession {

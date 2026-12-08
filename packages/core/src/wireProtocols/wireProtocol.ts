@@ -3,6 +3,7 @@
 // servers write it, streamed or whole, with errors in the provider's shape.
 
 import { inlineData, isTextFile, PDF_TYPE } from '../chatContent.ts';
+import { parseToolArguments } from '../toolArguments.ts';
 import type { ChatRequest, ChatResponse, ContentPart, FilePart, JsonSchema } from '../types.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
@@ -74,21 +75,13 @@ export function userContent(parts: ContentPart[]): string | ContentPart[] {
   return parts.length === 1 && parts[0].type === 'text' ? parts[0].text : parts;
 }
 
-export function parseToolArguments(raw: string | undefined): Record<string, unknown> {
-  if (!raw?.trim()) {
-    return {};
-  }
-  let parsed: unknown;
+// Arguments an app's AI SDK sends back that the shared parser refuses make a request the wallet cannot take.
+export function requestToolArguments(raw: string | undefined): Record<string, unknown> {
   try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new WalletRequestError(`Tool call arguments are not JSON: ${raw.slice(0, 100)}`, 400);
+    return parseToolArguments(raw);
+  } catch (error) {
+    throw new WalletRequestError((error as Error).message, 400);
   }
-  // A tool takes its arguments by name, so JSON that parses as null, an array or a scalar names none.
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new WalletRequestError(`Tool call arguments are not a JSON object: ${raw.slice(0, 100)}`, 400);
-  }
-  return parsed as Record<string, unknown>;
 }
 
 // The name of the tool a result answers, read from the call earlier in the conversation.

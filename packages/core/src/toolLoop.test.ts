@@ -93,6 +93,24 @@ test('tool calls on the last step, which offers none, do not run and leave the a
   assert.equal(finalAnswer(added)?.content, 'Let me look.');
 });
 
+test('tool calls of an answer cut at its token limit do not run, and the answer stops as interrupted', async () => {
+  // A wallet or a session of the site's own that reads the cut call's arguments as far as they went.
+  const session: ProviderSession = {
+    providerId: 'test',
+    model: 'test',
+    chat: async () => ({
+      message: { role: 'assistant', content: '', toolCalls: [SEARCH] }, finishReason: 'length', model: 'test',
+    }),
+  };
+  const ran: unknown[] = [];
+  const counting: ToolSource = { ...tools, callTool: async (name) => String(ran.push(name)) };
+  await assert.rejects(
+    runConversation({ session, tools: counting, messages: [{ role: 'user', content: 'x' }] }),
+    { name: 'WalletRequestError', status: 502, code: 'answer_interrupted' },
+  );
+  assert.deepEqual(ran, []);
+});
+
 test('one answer runs its share of tools, and the calls past it get a tool error', async () => {
   const ran: string[] = [];
   const watched: ToolSource = {

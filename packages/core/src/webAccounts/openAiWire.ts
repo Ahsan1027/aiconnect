@@ -150,7 +150,10 @@ export class AnswerAssembly {
   }
 
   response(): ChatResponse {
-    const toolCalls: ToolCall[] = this.partials.filter(Boolean).map((partial, index) => ({
+    // An answer cut at the token limit cut the tool calls it was writing: the arguments of the last one at
+    // least are unfinished, and would be read as none. It runs no call, and says it stopped at the limit.
+    const cut = this.reason === 'length';
+    const toolCalls: ToolCall[] = cut ? [] : this.partials.filter(Boolean).map((partial, index) => ({
       id: partial.id || `call_${index}`, name: partial.name, arguments: parseArguments(partial.arguments),
     }));
     const finishReason = toolCalls.length ? 'toolCalls' : FINISH_REASONS[this.reason ?? ''] ?? 'stop';

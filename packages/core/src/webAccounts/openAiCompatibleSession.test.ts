@@ -109,6 +109,36 @@ test('the conversation loop runs a tool the account asks for, then streams its f
   assert.equal((calls[0].body.tools as unknown[]).length, 1);
 });
 
+test('a tool call cut at the token limit is not run, and the answer says it stopped at the limit', async () => {
+  // The model is writing the arguments of a call when the provider stops at the token limit.
+  const unfinished = { index: 0, id: 'call_1', function: { name: 'search', arguments: '{"q":"ca' } };
+  const cut = [
+    { choices: [{ delta: { tool_calls: [unfinished] } }] },
+    { choices: [{ delta: {}, finish_reason: 'length' }] },
+  ];
+  const direct = await webSession(config(played([stream(cut)]).fetch)).chat({
+    messages: [{ role: 'user', content: 'A calm book' }],
+  });
+  assert.equal(direct.finishReason, 'length');
+  assert.equal(direct.message.toolCalls, undefined);
+
+  const ran: unknown[] = [];
+  const tools: ToolSource = {
+    listTools: async () => [{ name: 'search', description: 'Search the books', inputSchema: { type: 'object' } }],
+    callTool: async (name, args) => {
+      ran.push({ name, args });
+      return 'found';
+    },
+  };
+  const { fetch, calls } = played([stream(cut)]);
+  const added = await runConversation({
+    session: webSession(config(fetch)), tools, messages: [{ role: 'user', content: 'A calm book' }],
+  });
+  assert.deepEqual(ran, []);
+  assert.deepEqual(added, [{ role: 'assistant', content: '' }]);
+  assert.equal(calls.length, 1);
+});
+
 test('a refused call carries the provider\'s status, its own message and the code the site words', async () => {
   const refusal = Response.json(
     { error: { type: 'plan_error', code: 'plan_site_rate_limited', message: 'Too many requests from this site.' } },
